@@ -1,0 +1,91 @@
+\documentclass[10pt,conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx,booktabs,microtype,balance}
+\usepackage[hidelinks]{hyperref}
+\setlength{\columnsep}{0.24in}
+\title{Audio-Visual Deepfake Localization in Bangladeshi Speech\\[2pt]
+\large Update 5: Lag-Uncertainty Fusion and Shift-Consistent Training}
+\author{\IEEEauthorblockN{MD. FARHAN, SAYEED MORTUZA, and Zawed Bin Tariq}
+\IEEEauthorblockA{North South University, Dhaka, Bangladesh\\18 November 2026}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Previous experiments used a single estimated audio--video offset to construct aligned features. We investigated whether preserving uncertainty about that offset, rather than forcing one correction, changes temporal localization and false modality attribution. This update implements local-window lag-support aggregation, uncertainty-marginalized fusion, and a paired-shift consistency objective in trainable 48-unit temporal heads. Five ablations were trained across three independent seeds using independently generated, numerical \emph{synthetic feature sequences} with unseen edit styles in holdout. The combined approach obtained mean interval F1 of 0.374 versus 0.373 for raw features, while wrong-modality alarms fell from 81/240 to 60/240 and genuine-clip alarms from 15/120 to 8/120; edit recall declined from 34.2\% to 30.8\%. The improvement is therefore not established for localization, and all figures are simulation results, \emph{not LAV-DF or Bengali-video performance}.
+\end{abstract}
+\begin{IEEEkeywords}
+Temporal localization, deepfake forensics, audio--visual alignment, uncertainty, shift consistency.
+\end{IEEEkeywords}
+\section{Research Question and Motivation}
+A short dubbed or lip-altered interval can distort the estimate of the global lag between speech energy and mouth motion. A genuine recording may also contain a harmless, constant audio--video offset. Consequently, hard alignment can suppress ambiguity at exactly the moment when it is most relevant to localization. The Week 3 pilot evaluated six methods on LAV-DF; its delay-aware approach obtained development F1@0.50 of 0.258 and alarmed on 5 of 25 genuine clips, but it did not test imposed shifts. Week 4 introduced local-window consensus lag estimation on synthetic signals. Week 5's contrast-aware modality gate used synthetic probability traces rather than trainable audiovisual features. We therefore test a different mechanism: \emph{can uncertainty about offset be retained inside the learned localization representation, and can a paired-shift objective preserve its temporal predictions?}
+
+Prior work already studies alignment, intra-/cross-modal synchronization and reconstruction \cite{ICCV2025,WACV2026,AuViRe,Wang2026}. The contribution here is a specific integration and controlled ablation, not a priority claim over these concepts.
+\section{Implemented Method}
+Let $e_a(t)$ be audio energy and $m_v(t)$ be lower-face motion on the common 80-ms grid. At local window $j$ and candidate lag $k\in[-5,5]$, compute
+\begin{equation}
+\begin{aligned}
+ c_j(k) &= \operatorname{corr}\!\left(\left|\Delta e_a(t+k)\right|,m_v(t)\right),\\
+ s(k)&=\operatorname{median}_{j} c_j(k).
+ \end{aligned}
+ \label{eq:lag}
+\end{equation}
+The median reduces the influence of a minority of corrupted windows. Rather than selecting only $\arg\max_k s(k)$, we retain normalized lag support $q_k=\operatorname{softmax}(s(k)/\tau)$ with $\tau=0.15$. These weights are \emph{not calibrated Bayesian posterior probabilities}. Ambiguity is summarized by entropy $H(q)$; weak evidence triggers a zero-lag fallback. For 16-bin local windows, 8-bin hop, we construct
+\begin{equation}
+ \bar A_t=\sum_{k=-5}^{5}q_k A_{t+k},\qquad
+ \bar V_t=\sum_{k=-5}^{5}q_k V_{t-k}.
+\end{equation}
+The model retains original $A_t,V_t$ with the mixtures, local discrepancies, all 11 lag weights, entropy and lag reliability. Three temporal taps $t-2,t,t+2$ feed independent audio and visual 48-ReLU-unit heads. This is \emph{feature-level fusion}, not post-hoc score gating.
+
+For paired training, an audio-only nuisance shift of $\delta=\pm3$ bins (240 ms) produces $T_\delta x$. Its audio edit labels shift with the audio, while visual labels stay on the video timeline. Predictions are compared only at valid corresponding bins:
+\begin{equation}
+ \mathcal L=\tfrac12(\mathcal L_{\mathrm{BCE}}(x)+\mathcal L_{\mathrm{BCE}}(T_\delta x))
+ +\lambda\,\mathbb E_{t\in\mathcal V}\left(p_t-\tilde p_{\pi_\delta(t)}\right)^2,
+\end{equation}
+with $\lambda=0.45$. $\pi_\delta$ maps original to shifted time and differs between the two modality heads. Padded bins are excluded from the consistency term.
+\section{Experiment Design and Controls}
+We generated numerical features resembling correlated speech activity and lower-face motion, with separate acoustic/visual descriptors, sparse partial replacements, offset perturbations and optional feature noise. The simulated classes are genuine, audio-only, visual-only, and dual edits. Genuine and altered clips receive the \emph{same} benign-offset distribution (0, $\pm160$, $\pm240$ ms) to prevent a trivial shortcut. Training/development styles were abrupt replacement and crossfade; withheld holdout styles were smooth and synchronized edits. These are \emph{simulated features}, not decoded speech or deepfake videos.
+
+For each of seeds 17, 29 and 43, 256 training, 96 development and 160 independent holdout clips were generated (1,536 clips in total; 480 holdout). Each variant used the same 48-unit network and eight epochs. The five models were raw evidence, hard-lag alignment, uniform lag averaging, soft lag support, and soft support with paired-shift consistency. Thresholds were selected \emph{separately on development} to maximize event F1 at temporal IoU $\geq0.50$ and frozen for holdout. A five-bin smoothing kernel and common interval rules were applied to all methods. No labels, true offsets, or generator names were passed to the lag estimator.
+
+\balance
+\section{Measured Results and Interpretation}
+\begin{table}[t]
+\centering
+\caption{Synthetic-feature holdout; means over three seeds, not real video}
+\label{tab:results}
+\scriptsize
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{lcccc}
+\toprule
+Variant & F1@.50 & Recall & Wrong & Genuine FP\\
+\midrule
+Raw & 0.373 & 0.342 & 81/240 & 15/120\\
+Hard lag & 0.319 & 0.271 & 65/240 & 11/120\\
+Uniform support & 0.343 & 0.252 & 31/240 & 2/120\\
+Soft support & 0.360 & 0.281 & 50/240 & 7/120\\
+Soft + consistency & \textbf{0.374} & 0.308 & 60/240 & 8/120\\
+\bottomrule
+\end{tabular}
+\vspace{3pt}
+\parbox{\columnwidth}{\footnotesize Wrong: an audio alarm in a visual-only clip or vice versa. Genuine FP: a genuine clip with an alarm in either modality. Denominators aggregate 3 held-out seeds.}
+\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{../figures/error_recall_tradeoff.png}
+\caption{Holdout edit recall versus wrong-modality and genuine-clip alarm rates. Lower alarm counts alone do not establish better localization.}
+\end{figure}
+The consistency-trained soft model and raw fusion had nearly identical mean interval F1 (0.374 vs. 0.373). The former reduced wrong-modality alarms by 21 clips and genuine-clip alarms by seven, but lost 3.3 percentage points of recall. Uniform lag averaging was even more conservative, losing substantially more edits. This control suggests that part of the apparent benefit may be conservative prediction, rather than correct lag inference. The direction of the F1 difference varied by seed; no statistical superiority is claimed.
+
+The lag-support estimator itself remained imperfect: on 480 held-out sequences, hard lag selection had mean absolute error 153.7 ms; it was exactly correct for 27.7\% and within 80 ms for 52.7\%. This limits the value of the soft alignment representation and motivates improved speech-motion features or calibrated confidence. An earlier synthetic configuration mistakenly represented the video cue as raw mouth activity rather than lower-face motion; that run was discarded. The table uses the corrected motion feature.
+\section{Research Outcome and Next Validation}
+The implemented contribution is a trainable alternative to hard lag correction with explicit shift-consistency supervision and ablation controls. Its controlled results reveal a \emph{precision--recall trade-off}, not established real-world improvement. In particular, synthetic edit artifacts, synchronization profiles and replacement quality are researcher-defined; the observed rates should not be extrapolated to LAV-DF or Bangla speech. The code checks verify alignment and the notebook integration; they are not benchmark measurements.
+
+The next empirical test must use the team's permitted LAV-DF audio and video, identical train/development source partitions, and the saved original model configuration. The updated notebook adds corresponding trainable variants. Report audio and visual AP@IoU .50/.75, interval F1, genuine alarms, wrong-modality alarms and errors under clean and $\pm240$-ms shifts. Select thresholds only on development; preserve the locked independent test and source groups. For Bengali data, perform the previously specified consent, ethics and manual boundary checks before claiming transfer.
+\begin{thebibliography}{9}
+\bibitem{ICCV2025} A. Anshul, S. Gopal, D. Rajan and E. S. Chng, ``Intra-modal and cross-modal synchronization for audio-visual deepfake detection and temporal localization,'' \emph{ICCV}, 2025.
+\bibitem{WACV2026} A. Anshul, E. S. Chng and D. Rajan, ``A-V representation learning via audio shift prediction for multimodal deepfake detection and temporal localization,'' \emph{WACV}, 2026.
+\bibitem{AuViRe} C. Koutlis and S. Papadopoulos, ``AuViRe: Audio-visual speech representation reconstruction for deepfake temporal localization,'' \emph{WACV}, 2026.
+\bibitem{Wang2026} Y. Wang \emph{et al.}, ``Improving deepfake detection with predictive inter-modal alignment and feature reconstruction in audio-visual asynchrony scenarios,'' \emph{Information Fusion}, vol. 127, 2026.
+\end{thebibliography}
+\end{document}

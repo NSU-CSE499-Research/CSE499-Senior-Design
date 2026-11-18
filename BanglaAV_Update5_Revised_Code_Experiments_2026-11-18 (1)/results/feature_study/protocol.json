@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-18",
+  "study": "synthetic feature-level training benchmark, not LAV-DF",
+  "training_clips_per_seed": 256,
+  "development_clips_per_seed": 96,
+  "holdout_clips_per_seed": 160,
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "total_clips_across_seeds_and_splits": 1536,
+  "holdout_clips_total": 480,
+  "holdout_modality_label_intervals": 480,
+  "synthetic_media": false,
+  "holdout_edit_styles": [
+    "smooth",
+    "synchronous"
+  ],
+  "train_dev_edit_styles": [
+    "abrupt",
+    "crossfade"
+  ],
+  "clip_length_bins": 110,
+  "bin_s": 0.08,
+  "benign_nuisance_offsets_bins": [
+    -3,
+    -2,
+    0,
+    2,
+    3
+  ],
+  "both_modalities_receive_same_nuisance_offset_distribution": "nuisance is not a forgery label",
+  "model": "48-unit ReLU temporal MLP, 8 epochs, train-only normalization",
+  "training_loss": "weighted BCE, with shift paired-view BCE + 0.45 MSE consistency for soft_cons",
+  "validation": "independent threshold optimizing per-method development interval F1@tIoU.50",
+  "holdout": "separate random sequences + different edit families; never used to tune thresholds",
+  "postprocessing": "five-bin moving average, <=2-bin gap merge, minimum 3-bin interval",
+  "important_limit": "not actual media; clinical/prod confidence/novelty claim not supported"
+}

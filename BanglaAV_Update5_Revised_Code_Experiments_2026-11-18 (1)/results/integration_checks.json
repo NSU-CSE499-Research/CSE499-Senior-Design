@@ -1,0 +1,146 @@
+{
+  "passed": 35,
+  "total": 35,
+  "checks": [
+    {
+      "check": "lag_weights_sum_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_entropy_bounds_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_support_is_finite_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "same_dimensions_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_finite_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_differs_or_has_valid_zero_fallback_genuine",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_weights_sum_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_entropy_bounds_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_support_is_finite_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "same_dimensions_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_finite_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_differs_or_has_valid_zero_fallback_audio_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_weights_sum_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_entropy_bounds_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_support_is_finite_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "same_dimensions_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_finite_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_differs_or_has_valid_zero_fallback_visual_only",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_weights_sum_both",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_entropy_bounds_both",
+      "result": "PASS"
+    },
+    {
+      "check": "lag_support_is_finite_both",
+      "result": "PASS"
+    },
+    {
+      "check": "same_dimensions_both",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_finite_both",
+      "result": "PASS"
+    },
+    {
+      "check": "soft_differs_or_has_valid_zero_fallback_both",
+      "result": "PASS"
+    },
+    {
+      "check": "shift_preserves_video",
+      "result": "PASS"
+    },
+    {
+      "check": "shift_reindexes_audio",
+      "result": "PASS"
+    },
+    {
+      "check": "shift_mapping_in_bounds",
+      "result": "PASS"
+    },
+    {
+      "check": "all_notebook_code_cells_compile",
+      "result": "PASS"
+    },
+    {
+      "check": "notebook_has_five_new_models",
+      "result": "PASS"
+    },
+    {
+      "check": "embedded_feature_equivalence_lum_raw",
+      "result": "PASS"
+    },
+    {
+      "check": "embedded_feature_equivalence_lum_hard",
+      "result": "PASS"
+    },
+    {
+      "check": "embedded_feature_equivalence_lum_uniform",
+      "result": "PASS"
+    },
+    {
+      "check": "embedded_feature_equivalence_lum_soft",
+      "result": "PASS"
+    },
+    {
+      "check": "notebook_neural_head_trains",
+      "result": "PASS"
+    },
+    {
+      "check": "notebook_consistency_branch_trains",
+      "result": "PASS"
+    }
+  ]
+}
