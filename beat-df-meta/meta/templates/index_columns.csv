@@ -1,0 +1,1 @@
+clip_id,parent_clip_id,relation,speaker_id,impersonated_id,section,platform,operator,network,recording,playback,language,script_type,environment,audio_path,video_path,raw_path,orig_codec,orig_sample_rate,duration_sec,audio_label,video_label,overall_label,n_fake_segments,fake_seconds,fake_ratio,methods,qc_status,created_by,created_at

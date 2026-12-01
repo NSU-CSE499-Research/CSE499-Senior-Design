@@ -1,0 +1,3 @@
+file_name,speaker_id,consent_id,section,platform,operator,network,recording,playback,device_tx,device_rx,language,script_type,utterance,environment,recorded_by,date,notes
+S001_C5_bn_001.mp4,S001,CN-001,C5,none,,,direct,,Samsung A54,,bn,read,001,quiet,member4,2026-11-25,
+S001_C1_bn_001.m4a,S001,CN-001,C1,none,,,direct,,Samsung A54,,bn,read,001,quiet,member4,2026-11-25,

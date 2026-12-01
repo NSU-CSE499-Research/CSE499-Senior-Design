@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "clip_id": "S001_C2-wa_bn_001_fake01",
+  "parent_clip_id": "S001_C5_bn_001_fake01",
+  "relation": "channel_of",
+  "speaker_id": "S001",
+  "impersonated_id": "S001",
+  "section": "C2",
+  "language": "bn",
+  "script_type": "read",
+  "environment": "quiet",
+  "media": {
+    "audio": "audio/S001_C2-wa_bn_001_fake01.wav",
+    "video": null,
+    "raw": "raw/S001_C2-wa_bn_001_fake01.opus"
+  },
+  "format": {"orig_codec": "opus", "orig_sample_rate": 16000, "sample_rate": 16000, "fps": null, "duration_sec": 8.4},
+  "channel": {"platform": "whatsapp", "operator": "GP", "network": "4G", "recording": "software", "playback": "injected", "device_tx": "Laptop", "device_rx": "Xiaomi Redmi Note 12"},
+  "labels": {
+    "audio": "fake",
+    "video": null,
+    "overall": "partial_fake",
+    "fake_segments": [
+      {"start": 2.2, "end": 2.9, "modality": "audio", "method": "rvc", "edit": "replace"}
+    ]
+  },
+  "generators": {"rvc": "v2"},
+  "transcript": {"orig": "আমি কাল তোমাকে টাকা পাঠাব", "edited": "আমি আজ তোমাকে টাকা পাঠাব"},
+  "consent_id": "CN-001",
+  "qc": {"status": "unchecked", "checked_by": null, "notes": "segment times re-aligned using call beep"},
+  "created_by": "member2",
+  "created_at": "2026-11-27"
+}

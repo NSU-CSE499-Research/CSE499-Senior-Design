@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "clip_id": "S001_C5_bn_001_real",
+  "parent_clip_id": null,
+  "relation": "original",
+  "speaker_id": "S001",
+  "impersonated_id": null,
+  "section": "C5",
+  "language": "bn",
+  "script_type": "read",
+  "environment": "quiet",
+  "media": {
+    "audio": "audio/S001_C5_bn_001_real.wav",
+    "video": "video/S001_C5_bn_001_real.mp4",
+    "raw": "raw/S001_C5_bn_001.mp4"
+  },
+  "format": {"orig_codec": "aac", "orig_sample_rate": 48000, "sample_rate": 16000, "fps": 25, "duration_sec": 8.4},
+  "channel": {"platform": "none", "operator": null, "network": null, "recording": "direct", "playback": null, "device_tx": "Samsung A54", "device_rx": null},
+  "labels": {"audio": "real", "video": "real", "overall": "real", "fake_segments": []},
+  "generators": {},
+  "transcript": {"orig": "আমি কাল তোমাকে টাকা পাঠাব", "edited": null},
+  "consent_id": "CN-001",
+  "qc": {"status": "unchecked", "checked_by": null, "notes": ""},
+  "created_by": "member4",
+  "created_at": "2026-11-25"
+}
