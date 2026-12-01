@@ -1,0 +1,22 @@
+{% load static %}<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>সত্যযাচাই — {% block title %}{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'detector/app.css' %}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="noprint">
+  <div class="brand"><span class="logo">স</span><b>সত্যযাচাই</b><small>বাংলা + ইংরেজি ডিপফেক যাচাই</small></div>
+  <nav>
+    <a href="/" class="{% if page == 'index' %}on{% endif %}">ফাইল যাচাই</a>
+    <a href="/live/" class="{% if page == 'live' %}on{% endif %}">● লাইভ</a>
+    <a href="/results/" class="{% if page == 'results' %}on{% endif %}">ফলাফল</a>
+  </nav>
+</header>
+<main>{% block body %}{% endblock %}</main>
+{% block script %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,183 @@
+{% extends "detector/base.html" %}
+{% block title %}লাইভ যাচাই{% endblock %}
+{% block body %}
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="stage" id="stage" style="min-height:240px">
+        <video id="cam" autoplay muted playsinline></video>
+        <canvas class="overlay" id="ov"></canvas>
+        <div class="badge" id="badge">ক্যামেরা বন্ধ</div>
+      </div>
+      <p style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0">
+        <button id="start">🎥 ক্যামেরা + মাইক চালু</button>
+        <button class="ghost" id="pickAudio">🔊 অডিও ফাইল চালিয়ে দেখুন</button>
+        <button class="ghost" id="stop">■ বন্ধ</button>
+        <input type="file" id="afile" accept="audio/*,video/*" hidden>
+      </p>
+      <p class="muted" id="status">মডেল লোড হচ্ছে…</p>
+    </div>
+    <div class="card">
+      <h3>লাইভ ওয়েভফর্ম</h3><canvas class="chart" id="wave" style="height:80px"></canvas>
+      <h3 style="margin-top:12px">লাইভ স্পেকট্রোগ্রাম (০–৮ kHz)</h3><canvas class="chart" id="spec" width="600" height="128" style="height:120px"></canvas>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h3>সামগ্রিক</h3>
+      <div class="verdict" id="overall"><span class="pill" style="background:#3a4560">অপেক্ষা</span></div>
+    </div>
+    <div class="card">
+      <h3>কণ্ঠ (আমাদের XLS-R মডেল, প্রতি ২ সেকেন্ডে)</h3>
+      <div class="big" id="vScore">—</div>
+      <div class="meter"><div class="needle" id="vNeedle" style="left:0"></div></div>
+      <div class="axis"><span>আসল</span><span>নকল</span></div>
+    </div>
+    <div class="card">
+      <h3 id="fTitle">মুখ (প্রতি ~২.৫ সেকেন্ডে)</h3>
+      <div class="big" id="fScore">—</div>
+      <div class="meter"><div class="needle" id="fNeedle" style="left:0"></div></div>
+      <div class="axis"><span>আসল</span><span>নকল</span></div>
+    </div>
+    <div class="card">
+      <h3>শেষ ৬০ সেকেন্ড</h3><canvas class="chart" id="hist"></canvas>
+      <p class="muted" id="hw"></p>
+    </div>
+  </section>
+</div>
+<p class="muted">Chrome ব্যবহার করুন। মাইক/ক্যামেরার অনুমতি চাইলে Allow দিন। ⚠ ফলাফল সম্ভাবনাভিত্তিক।</p>
+{% endblock %}
+
+{% block script %}
+<script type="module">
+import {initMesh, drawFace, drawChart, color, level, TH, vcolor} from "/static/detector/viz.js";
+const $ = id => document.getElementById(id);
+const SR = 16000, WIN = SR * 4;
+let ctx = null, stream = null, proc = null, analyser = null, player = null, timers = [];
+let ring = new Float32Array(WIN), filled = 0, meshOK = false;
+let vS = null, fS = null, t0 = performance.now(); const hist = {v: [], f: []};
+
+initMesh().then(() => meshOK = true).catch(e => console.warn("mesh off:", e));
+fetch("/api/warmup/", {method: "POST"}).then(r => r.json()).then(j => {
+  $("status").textContent = `✔ মডেল প্রস্তুত · মুখ: ${j.video_model} · শনাক্তকারী: ${j.face_detector}`;
+  if (!j.video_trusted) $("fTitle").textContent += " — পরীক্ষামূলক";
+  if (j.th) { TH.audio = j.th.audio; TH.video = j.th.video; }
+  $("hw").textContent = j.hardware ? "✔ কল গার্ড হার্ডওয়্যার যুক্ত" : "কল গার্ড হার্ডওয়্যার যুক্ত নেই (settings.py → SERIAL_PORT)";
+}).catch(() => $("status").textContent = "⚠ সার্ভারে সমস্যা");
+
+const label = (s, th = TH.audio) => s == null ? "—" : ["আসল", "সন্দেহজনক", "নকল"][level(s, th)];
+function setMeter(which, s) {
+  const th = which === "f" ? TH.video : TH.audio;
+  $(which + "Score").textContent = s == null ? "— (কথা/মুখ নেই)" : `${label(s, th)} · ${s.toFixed(2)}`;
+  $(which + "Score").style.color = color(s, th);
+  $(which + "Needle").style.left = `calc(${100 * (s ?? 0)}% - 2px)`;
+  const lv = Math.max(level(vS, TH.audio), level(fS, TH.video));
+  const v = ["unknown", "real", "suspicious", "fake"][lv + 1];
+  const bn = {fake: "সম্ভবত ডিপফেক", suspicious: "সন্দেহজনক", real: "সম্ভবত আসল", unknown: "অপেক্ষা"}[v];
+  $("overall").innerHTML = `<span class="pill" style="background:${vcolor[v]}">${bn}</span>`;
+}
+
+// ---------- অডিও: মাইক বা ফাইল → 16kHz → প্রতি ২ সে. সার্ভারে ----------
+function setupAudio(src, hear) {
+  analyser = ctx.createAnalyser(); analyser.fftSize = 512; src.connect(analyser);
+  proc = ctx.createScriptProcessor(4096, 1, 1); src.connect(proc); proc.connect(ctx.destination);
+  if (hear) src.connect(ctx.destination);
+  proc.onaudioprocess = e => {
+    const x = e.inputBuffer.getChannelData(0);
+    ring.copyWithin(0, x.length); ring.set(x, WIN - x.length); filled = Math.min(WIN, filled + x.length);
+  };
+  timers.push(setInterval(async () => {
+    if (filled < SR * 2) return;
+    const body = ring.slice(WIN - filled).buffer;
+    try {
+      const j = await (await fetch("/api/live/audio/", {method: "POST", body})).json();
+      if (j.busy) return;
+      vS = j.fake_score; setMeter("v", vS); hist.v.push([(performance.now() - t0) / 1000, vS]);
+    } catch {}
+  }, 2000));
+  drawAudio();
+}
+
+function drawAudio() {
+  if (!analyser) return;
+  const w = $("wave"), wc = w.getContext("2d"); w.width = w.clientWidth; w.height = w.clientHeight;
+  const td = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(td);
+  wc.strokeStyle = color(vS); wc.lineWidth = 2; wc.beginPath();
+  td.forEach((v, i) => { const x = i * w.width / td.length, y = w.height / 2 * (1 - v * 2);
+    i ? wc.lineTo(x, y) : wc.moveTo(x, y); }); wc.stroke();
+  const sp = $("spec"), sc = sp.getContext("2d"), fd = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(fd);
+  sc.drawImage(sp, -2, 0);
+  for (let i = 0; i < fd.length; i++) {
+    const v = fd[i] / 255; sc.fillStyle = `hsl(${240 - 240 * v},90%,${10 + 50 * v}%)`;
+    sc.fillRect(sp.width - 2, sp.height - (i + 1) * sp.height / fd.length, 2, sp.height / fd.length + 1);
+  }
+  requestAnimationFrame(drawAudio);
+}
+
+// ---------- ক্যামেরা: প্রতি সেকেন্ডে ১টা ফ্রেম সার্ভারে, মেশ প্রতি ফ্রেমে ----------
+function setupCam() {
+  const cam = $("cam"), off = document.createElement("canvas");
+  timers.push(setInterval(() => {
+    if (cam.readyState < 2) return;
+    off.width = cam.videoWidth; off.height = cam.videoHeight; off.getContext("2d").drawImage(cam, 0, 0);
+    off.toBlob(async b => {
+      try {
+        const j = await (await fetch("/api/live/frame/", {method: "POST", body: b})).json();
+        if (j.busy) return;
+        fS = j.fake_score; setMeter("f", fS); hist.f.push([(performance.now() - t0) / 1000, fS]);
+      } catch {}
+    }, "image/jpeg", 0.85);
+  }, 2500));
+  const loop = () => {
+    if (!stream) return;
+    const lbl = fS == null ? "মুখ: —" : `মুখ ${label(fS, TH.video)} ${fS.toFixed(2)}`;
+    const ok = meshOK && drawFace($("ov"), cam, fS, lbl);
+    $("badge").textContent = ok ? "● লাইভ · মুখ ট্র্যাক হচ্ছে" : "● লাইভ · মুখ খুঁজছে…";
+    $("badge").style.background = color(fS, TH.video);
+    requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+setInterval(() => {
+  const now = (performance.now() - t0) / 1000, cut = now - 60;
+  ["v", "f"].forEach(k => hist[k] = hist[k].filter(p => p[0] >= cut));
+  drawChart($("hist"), [
+    {name: "কণ্ঠ", color: "#38bdf8", pts: hist.v.map(([t, s]) => [t - cut, s])},
+    {name: "মুখ", color: "#c084fc", pts: hist.f.map(([t, s]) => [t - cut, s])}], 60);
+}, 500);
+
+function stopAll() {
+  timers.forEach(clearInterval); timers = [];
+  if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+  if (player) { player.pause(); player = null; }
+  if (ctx) ctx.close(); ctx = null; analyser = null; proc = null;
+  ring = new Float32Array(WIN); filled = 0; $("badge").textContent = "বন্ধ";
+}
+
+$("start").onclick = async () => {
+  stopAll();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: 640}, audio: {echoCancellation: false, noiseSuppression: false}});
+  } catch (e) { $("status").textContent = "ক্যামেরা/মাইক পাওয়া যায়নি: " + e.message; return; }
+  $("cam").srcObject = stream; t0 = performance.now(); hist.v = []; hist.f = [];
+  ctx = new AudioContext({sampleRate: SR});
+  setupAudio(ctx.createMediaStreamSource(stream), false); setupCam();
+  $("status").textContent = "চলছে… কথা বলুন";
+};
+
+$("pickAudio").onclick = () => $("afile").click();
+$("afile").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  stopAll(); t0 = performance.now(); hist.v = []; hist.f = [];
+  player = new Audio(URL.createObjectURL(f));
+  ctx = new AudioContext({sampleRate: SR});
+  setupAudio(ctx.createMediaElementSource(player), true);
+  player.play(); player.onended = () => $("status").textContent = "ফাইল শেষ";
+  $("status").textContent = "চলছে: " + f.name;
+};
+$("stop").onclick = () => { stopAll(); $("status").textContent = "বন্ধ"; };
+</script>
+{% endblock %}

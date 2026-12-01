@@ -1,0 +1,55 @@
+{% extends "detector/base.html" %}
+{% block title %}ফলাফল{% endblock %}
+{% block body %}
+<div class="card">
+  <h3>BanglaFake টেস্ট সেটে ফলাফল</h3>
+  {% if rows %}
+  <table>
+    <tr><th>মডেল</th><th>অবস্থা</th><th>স্প্লিট</th><th>Accuracy ↑</th><th>AUC ↑</th><th>EER ↓</th></tr>
+    <tr class="muted"><td>{{ prior.model }}</td><td>সরাসরি</td><td>—</td>
+      <td>{{ prior.acc }}</td><td>{{ prior.auc }}</td><td>{{ prior.eer }}</td></tr>
+    {% for r in rows %}
+    <tr><td>{% if r.model == "xlsr_ft" %}<b>সত্যযাচাই (XLS-R, আমাদের)</b>{% else %}{{ r.model }} (zero-shot){% endif %}</td>
+      <td>{% if r.condition == "phone" %}ফোন-কোয়ালিটি{% else %}সরাসরি{% endif %}</td><td>{{ r.split }}</td>
+      <td>{{ r.acc|floatformat:"-4" }}</td><td>{{ r.auc|floatformat:"-4" }}</td><td>{{ r.eer|floatformat:"-4" }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">আগের পেপারের সংখ্যা তাদের প্রকাশিত ফল; স্প্লিট হুবহু এক নয়, তাই তুলনা নির্দেশক।</p>
+  {% else %}
+  <p class="muted">কোনো ফলাফল পাওয়া যায়নি। Kaggle-এর <code>results</code> ফোল্ডারের ফাইলগুলো (table_*.csv, cm_*.png) প্রজেক্টের <code>results\</code> ফোল্ডারে কপি করুন।</p>
+  {% endif %}
+</div>
+
+{% if rows %}
+<div class="card">
+  <h3>তুলনা (বার যত লম্বা তত ভালো; EER-এর ক্ষেত্রে ছোট ভালো)</h3>
+  <div id="bars"></div>
+</div>
+{% endif %}
+
+{% if imgs %}
+<div class="card">
+  <h3>Confusion matrix</h3>
+  <div class="thumbs">{% for i in imgs %}<figure><img src="/results/img/{{ i }}" style="width:260px;height:auto;background:#fff">
+    <figcaption>{{ i }}</figcaption></figure>{% endfor %}</div>
+</div>
+{% endif %}
+{{ rows|json_script:"rows" }}{{ prior|json_script:"prior" }}
+{% endblock %}
+
+{% block script %}
+<script>
+const rows = JSON.parse(document.getElementById("rows").textContent);
+const prior = JSON.parse(document.getElementById("prior").textContent);
+const name = r => r.model === "xlsr_ft" ? `সত্যযাচাই · ${r.condition === "phone" ? "ফোন" : "সরাসরি"}`
+                 : `${r.model} · ${r.condition === "phone" ? "ফোন" : "সরাসরি"}`;
+const list = [{label: "আগের পেপার", ...prior, c: "#8a95ad"},
+  ...rows.map(r => ({label: name(r), ...r, c: r.model === "xlsr_ft" ? "#38bdf8" : "#f59e0b"}))];
+const el = document.getElementById("bars");
+if (el) el.innerHTML = ["acc", "auc", "eer"].map(m => `<h4 style="margin:14px 0 6px">${m.toUpperCase()}</h4>` +
+  list.map(r => `<div style="display:flex;align-items:center;gap:10px;margin:4px 0">
+    <span style="width:200px;font-size:13px">${r.label}</span>
+    <div style="flex:1;background:#18223a;border-radius:6px"><div style="width:${(r[m] * 100).toFixed(1)}%;background:${r.c};
+      height:18px;border-radius:6px;transition:width 1s"></div></div><b style="width:60px">${(r[m] * 100).toFixed(1)}%</b></div>`).join("")).join("");
+</script>
+{% endblock %}

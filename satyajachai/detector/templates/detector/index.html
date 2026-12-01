@@ -1,0 +1,195 @@
+{% extends "detector/base.html" %}
+{% block title %}ফাইল যাচাই{% endblock %}
+{% block body %}
+<div class="print-only">
+  <h2>সত্যযাচাই — ফরেনসিক রিপোর্ট</h2>
+  <p id="p-meta"></p>
+</div>
+
+<div class="grid">
+  <section>
+    <div class="card noprint">
+      <div id="drop">অডিও বা ভিডিও ফাইল এখানে টেনে আনুন অথবা ক্লিক করুন<br>
+        <span class="muted">সর্বোচ্চ {{ max_mb }} MB · {{ exts }}</span></div>
+      <input type="file" id="file" hidden>
+      <p style="display:flex;gap:10px;align-items:center;margin:12px 0 0">
+        <button id="go" disabled>যাচাই করুন</button><span id="status" class="muted"></span></p>
+    </div>
+
+    <div class="card" id="viewer" hidden>
+      <div class="stage" id="stage">
+        <video id="vid" controls playsinline></video>
+        <canvas class="overlay" id="ov"></canvas>
+        <div class="badge" id="badge">—</div>
+      </div>
+      <audio id="aud" controls style="width:100%;display:none"></audio>
+      <canvas class="chart" id="wave" style="height:70px;margin-top:10px;display:none"></canvas>
+      <div id="tracks" style="margin-top:12px"></div>
+      <div class="legend"><span><i style="background:#22c55e"></i>আসল</span><span><i style="background:#f59e0b"></i>সন্দেহজনক</span>
+        <span><i style="background:#ef4444"></i>ডিপফেক</span><span><i style="background:#3a4560"></i>নীরব/মুখ নেই</span></div>
+      <h3 style="margin-top:14px">সময়ের সাথে fake স্কোর</h3>
+      <canvas class="chart" id="chart"></canvas>
+      <p class="muted noprint">টাইমলাইনের যেকোনো ঘরে ক্লিক করলে ভিডিও সেখানে চলে যাবে। মুখের জাল (৪৭৮ বিন্দু) ব্রাউজারে MediaPipe দিয়ে ট্র্যাক হয়; রং আসে আমাদের মডেলের স্কোর থেকে।</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="card" id="vcard" hidden>
+      <h3>রায়</h3>
+      <div class="verdict" id="verdict"></div>
+      <p class="muted" id="meta"></p>
+      <pre id="summary"></pre>
+      <p class="noprint" style="display:flex;gap:8px;margin:12px 0 0">
+        <button onclick="window.print()">📄 বাংলা PDF রিপোর্ট</button><button class="ghost" id="dl">JSON</button></p>
+    </div>
+    <div class="card" id="pcard" hidden>
+      <h3>ভেতরে কী হচ্ছে</h3>
+      <ol class="steps" id="steps"></ol>
+    </div>
+    <div class="card" id="fcard" hidden>
+      <h3>মডেল যে মুখগুলো দেখেছে</h3>
+      <div class="thumbs" id="thumbs"></div>
+      <h3 style="margin-top:14px">হিটম্যাপ: মডেল কোথায় তাকিয়ে "fake" বলছে</h3>
+      <div class="thumbs heat" id="heat"></div>
+    </div>
+  </section>
+</div>
+<p class="muted">⚠ ফলাফল সম্ভাবনাভিত্তিক, আইনি প্রমাণ নয়।</p>
+{% endblock %}
+
+{% block script %}
+<script type="module">
+import {initMesh, drawFace, drawChart, drawWave, color, level, TH, vcolor, mmss} from "/static/detector/viz.js";
+const $ = id => document.getElementById(id);
+let file = null, R = null, media = null, meshOK = false;
+
+initMesh().then(() => meshOK = true).catch(e => console.warn("mesh off:", e));
+
+function pick(f) {
+  file = f; R = null; $("go").disabled = false;
+  $("status").textContent = `${f.name} · ${(f.size / 1048576).toFixed(1)} MB`;
+  ["vcard", "pcard", "fcard"].forEach(i => $(i).hidden = true);
+  const isV = f.type.startsWith("video") || /\.(mp4|mov|mkv|webm|avi|m4v|3gp)$/i.test(f.name);
+  const url = URL.createObjectURL(f);
+  $("viewer").hidden = false; $("stage").style.display = isV ? "" : "none";
+  $("aud").style.display = isV ? "none" : ""; $("wave").style.display = "none";
+  $("tracks").replaceChildren(); $("chart").getContext("2d").clearRect(0, 0, 9999, 9999);
+  media = isV ? $("vid") : $("aud"); media.src = url;
+}
+$("drop").onclick = () => $("file").click();
+$("file").onchange = e => e.target.files[0] && pick(e.target.files[0]);
+["dragover", "dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => {
+  e.preventDefault(); $("drop").classList.toggle("over", ev === "dragover");
+  if (ev === "drop" && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
+}));
+
+$("go").onclick = async () => {
+  $("go").disabled = true; let s = 0;
+  const tick = setInterval(() => $("status").textContent = `বিশ্লেষণ চলছে… ${++s} সে.`, 1000);
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    const r = await fetch("/api/analyze/", {method: "POST", body: fd});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
+    R = j; $("status").textContent = `শেষ (${j.elapsed_sec} সে.)`; await show(j);
+  } catch (e) { $("status").textContent = "সমস্যা: " + e.message; }
+  clearInterval(tick); $("go").disabled = false;
+};
+
+const scoreAt = (part, t) => {
+  if (!part || !part.timeline) return null;
+  const w = part.timeline.filter(x => x.start <= t && t < x.end && x.fake_score != null);
+  return w.length ? Math.max(...w.map(x => x.fake_score)) : null;
+};
+
+function track(title, part, dur) {
+  const box = document.createElement("div"), h = document.createElement("div");
+  h.innerHTML = `<b>${title}</b> <span class="muted">${part.score == null ? (part.note || part.verdict_bn)
+    : part.verdict_bn + " · স্কোর " + part.score.toFixed(2)}</span>` +
+    (part.experimental ? ` <span class="pill" style="background:#3a4560;font-size:12px">পরীক্ষামূলক</span>` : "");
+  box.append(h);
+  if (!part.timeline || !part.timeline.length) return box;
+  const bar = document.createElement("div"); bar.className = "bar";
+  // ঘরগুলো সময় অনুযায়ী বসানো (ওভারল্যাপ বাদ দিয়ে)
+  const step = part.timeline.length > 1 ? part.timeline[1].start - part.timeline[0].start : dur;
+  part.timeline.forEach(w => {
+    const d = document.createElement("div"); d.className = "w"; d.style.background = color(w.fake_score, part.thresholds);
+    d.style.flex = `0 0 ${100 * Math.min(step, dur) / dur}%`;
+    d.title = `${mmss(w.start)}–${mmss(w.end)} · ` + (w.fake_score == null ? "স্কোর নেই" : `fake ${w.fake_score.toFixed(2)}`);
+    d.onclick = () => { media.currentTime = w.start; media.play(); };
+    bar.append(d);
+  });
+  const head = document.createElement("div"); head.className = "head"; bar.append(head); part._head = head;
+  const ax = document.createElement("div"); ax.className = "axis";
+  ax.innerHTML = `<span>0:00</span><span>${mmss(dur)}</span>`;
+  box.append(bar, ax); return box;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function show(j) {
+  if (j.audio && j.audio.thresholds) TH.audio = j.audio.thresholds;
+  if (j.video && j.video.thresholds) TH.video = j.video.thresholds;
+  const dur = j.duration || media.duration || 1;
+  // ১) "ভেতরে কী হচ্ছে": ধাপগুলো একে একে জ্বলে ওঠে (আসল সময় সহ)
+  $("pcard").hidden = false;
+  $("steps").innerHTML = j.pipeline.steps.map((s, i) =>
+    `<li><span class="n">${i + 1}</span><div><b>${s.title}</b><div class="muted">${s.detail}</div></div><span class="ms">${s.ms} ms</span></li>`).join("");
+  for (const li of $("steps").children) { await sleep(450); li.classList.add("done"); }
+
+  // ২) রায়
+  $("vcard").hidden = false;
+  $("verdict").innerHTML = `<span class="pill" style="background:${vcolor[j.verdict]}">${j.verdict_bn}</span>` +
+    (j.overall_score != null ? ` <span class="muted">স্কোর ${j.overall_score.toFixed(2)}</span>` : "");
+  $("meta").textContent = `${j.report_id} · ${j.file} · ${mmss(dur)}`;
+  $("summary").textContent = j.summary_bn || "—";
+  $("p-meta").innerHTML = `রিপোর্ট নং ${j.report_id} · তারিখ ${j.created}<br>ফাইল: ${j.file}<br>SHA-256: ${j.sha256}<br>মডেল: ${j.models.audio}${j.models.video ? " · " + j.models.video : ""}`;
+
+  // ৩) টাইমলাইন, ওয়েভফর্ম, চার্ট
+  const t = $("tracks"); t.replaceChildren();
+  if (j.audio) t.append(track("কণ্ঠ", j.audio, dur));
+  if (j.video) t.append(track("মুখ", j.video, dur));
+  if (j.pipeline.waveform.length) {
+    $("wave").style.display = ""; drawWave($("wave"), j.pipeline.waveform, j.audio && j.audio.segments, dur);
+  }
+  const series = [];
+  const mid = w => [(w.start + w.end) / 2, w.fake_score];
+  if (j.audio && j.audio.timeline) series.push({name: "কণ্ঠ", color: "#38bdf8", pts: j.audio.timeline.map(mid)});
+  if (j.video && j.video.timeline) series.push({name: "মুখ", color: "#c084fc", pts: j.video.timeline.map(mid)});
+  R._series = series; drawChart($("chart"), series, dur);
+
+  // ৪) মুখ + হিটম্যাপ
+  const fig = x => `<figure><img src="${x.img}" style="border-color:${color(x.score, TH.video)}"><figcaption>${mmss(x.t)} · ${x.score.toFixed(2)}</figcaption></figure>`;
+  $("fcard").hidden = !j.pipeline.thumbs.length;
+  $("thumbs").innerHTML = j.pipeline.thumbs.map(fig).join("");
+  $("heat").innerHTML = j.pipeline.heatmaps.map(fig).join("");
+}
+
+// প্লে করার সময়: মেশ, বক্সের রং, প্লেহেড
+function loop() {
+  if (R && media) {
+    const tt = media.currentTime, dur = R.duration || media.duration || 1;
+    const sv = scoreAt(R.video, tt), sa = scoreAt(R.audio, tt);
+    const s = [sv, sa].filter(x => x != null);
+    const top = s.length ? Math.max(...s) : null;
+    if (media === $("vid")) {
+      const lbl = sv == null ? "মুখ: —" : `মুখ ${["REAL", "সন্দেহ", "FAKE"][level(sv, TH.video)]} ${sv.toFixed(2)}`;
+      if (meshOK) drawFace($("ov"), media, sv, lbl);
+      const lv = Math.max(level(sa, TH.audio), level(sv, TH.video));
+      $("badge").style.background = ["#3a4560", "#22c55e", "#f59e0b", "#ef4444"][lv + 1];
+      $("badge").textContent = `${mmss(tt)} · কণ্ঠ ${sa == null ? "—" : sa.toFixed(2)} · মুখ ${sv == null ? "—" : sv.toFixed(2)}`;
+    }
+    [R.audio, R.video].forEach(p => p && p._head && (p._head.style.left = `${100 * tt / dur}%`));
+    if (R._series && !media.paused) drawChart($("chart"), R._series, dur, tt);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+$("dl").onclick = () => {
+  const clean = JSON.parse(JSON.stringify(R, (k, v) => k.startsWith("_") ? undefined : v));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(clean, null, 2)], {type: "application/json"}));
+  a.download = R.report_id + ".json"; a.click();
+};
+</script>
+{% endblock %}
